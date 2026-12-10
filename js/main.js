@@ -5,11 +5,11 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import * as S from './shaders.js?v=15';
-import { CONTENT as CONTENT_PT, ORDER } from './content.js?v=15';
-import { CONTENT_EN } from './content-en.js?v=15';
-import { CONTENT_ES } from './content-es.js?v=15';
-import { UI, LANG_NAMES, detectLang } from './i18n.js?v=15';
+import * as S from './shaders.js?v=16';
+import { CONTENT as CONTENT_PT, ORDER } from './content.js?v=16';
+import { CONTENT_EN } from './content-en.js?v=16';
+import { CONTENT_ES } from './content-es.js?v=16';
+import { UI, LANG_NAMES, detectLang } from './i18n.js?v=16';
 const LANGS = { pt: CONTENT_PT, en: CONTENT_EN, es: CONTENT_ES };
 let lang = detectLang();
 let CONTENT = LANGS[lang];
@@ -490,19 +490,23 @@ const squircleRO = new ResizeObserver(entries => {
     const el = e.target, w = el.offsetWidth, h = el.offsetHeight;
     if (!w || !h) continue;
     const r = +el.dataset.r * (innerWidth < 760 ? 0.85 : 1);
+    // a forma vem só do clip-path; um border-radius circular por baixo deixaria o desfoque com outro canto
     el.style.clipPath = `path('${squirclePath(w, h, r)}')`;
+    el.style.borderRadius = '0';
     const svg = el.querySelector(':scope > .rim');
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.querySelector('.p1').setAttribute('d', squirclePath(w, h, r, 0.75));
     svg.querySelector('.p2').setAttribute('d', squirclePath(w, h, r, 2.5));
+    svg.querySelector('.p3').setAttribute('d', squirclePath(w, h, r, 0));
   }
 });
 document.querySelectorAll('.lg').forEach(el => {
   const id = 'rim' + rimId++;
   el.insertAdjacentHTML('beforeend', `<svg class="rim" aria-hidden="true" preserveAspectRatio="none"><defs>
     <linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ece6ff" stop-opacity=".85"/><stop offset=".3" stop-color="#b3a4ff" stop-opacity=".22"/><stop offset=".62" stop-color="#7c5cff" stop-opacity=".12"/><stop offset="1" stop-color="#8fa8ff" stop-opacity=".6"/></linearGradient>
+    <filter id="${id}f" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="9"/></filter>
     <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9bdff" stop-opacity=".18"/><stop offset=".5" stop-color="#7c5cff" stop-opacity=".04"/><stop offset="1" stop-color="#7c5cff" stop-opacity=".3"/></linearGradient></defs>
-    <path class="p2" fill="none" stroke="url(#${id}b)" stroke-width="3"/><path class="p1" fill="none" stroke="url(#${id})" stroke-width="1.5"/></svg>`);
+    <path class="p3" fill="none" stroke="#7c5cff" stroke-opacity=".5" stroke-width="22" filter="url(#${id}f)"/><path class="p2" fill="none" stroke="url(#${id}b)" stroke-width="3"/><path class="p1" fill="none" stroke="url(#${id})" stroke-width="1.5"/></svg>`);
   squircleRO.observe(el);
 });
 
