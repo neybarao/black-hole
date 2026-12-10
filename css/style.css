@@ -42,7 +42,7 @@ body.started #intro{opacity:0;visibility:hidden}
   backdrop-filter:blur(26px) saturate(190%) brightness(1.06)!important;-webkit-backdrop-filter:blur(26px) saturate(190%) brightness(1.06)!important}
 .lg::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:radial-gradient(120% 65% at 10% -12%,rgba(225,215,255,.22),transparent 55%),radial-gradient(80% 60% at 105% 112%,rgba(124,92,255,.3),transparent 62%),linear-gradient(0deg,rgba(150,130,255,.07),transparent 28%);
-  box-shadow:inset 0 0 26px rgba(124,92,255,.22),inset 0 0 2px rgba(200,185,255,.35)}
+}
 .lg>.rim{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
 .lg :is(h2,strong,p,dd,li){text-shadow:0 1px 12px rgba(0,0,0,.35)}
 .ico{border:0!important;background:linear-gradient(150deg,rgba(210,195,255,.18),rgba(150,130,255,.05) 45%,rgba(120,140,255,.1)),rgba(16,11,46,.4)!important;
