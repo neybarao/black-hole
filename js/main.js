@@ -5,11 +5,11 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import * as S from './shaders.js?v=14';
-import { CONTENT as CONTENT_PT, ORDER } from './content.js?v=14';
-import { CONTENT_EN } from './content-en.js?v=14';
-import { CONTENT_ES } from './content-es.js?v=14';
-import { UI, LANG_NAMES, detectLang } from './i18n.js?v=14';
+import * as S from './shaders.js?v=15';
+import { CONTENT as CONTENT_PT, ORDER } from './content.js?v=15';
+import { CONTENT_EN } from './content-en.js?v=15';
+import { CONTENT_ES } from './content-es.js?v=15';
+import { UI, LANG_NAMES, detectLang } from './i18n.js?v=15';
 const LANGS = { pt: CONTENT_PT, en: CONTENT_EN, es: CONTENT_ES };
 let lang = detectLang();
 let CONTENT = LANGS[lang];
@@ -500,8 +500,8 @@ const squircleRO = new ResizeObserver(entries => {
 document.querySelectorAll('.lg').forEach(el => {
   const id = 'rim' + rimId++;
   el.insertAdjacentHTML('beforeend', `<svg class="rim" aria-hidden="true" preserveAspectRatio="none"><defs>
-    <linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".3" stop-color="#fff" stop-opacity=".12"/><stop offset=".62" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".4"/></linearGradient>
-    <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#bcd2ff" stop-opacity=".12"/></linearGradient></defs>
+    <linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ece6ff" stop-opacity=".85"/><stop offset=".3" stop-color="#b3a4ff" stop-opacity=".22"/><stop offset=".62" stop-color="#7c5cff" stop-opacity=".12"/><stop offset="1" stop-color="#8fa8ff" stop-opacity=".6"/></linearGradient>
+    <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9bdff" stop-opacity=".18"/><stop offset=".5" stop-color="#7c5cff" stop-opacity=".04"/><stop offset="1" stop-color="#7c5cff" stop-opacity=".3"/></linearGradient></defs>
     <path class="p2" fill="none" stroke="url(#${id}b)" stroke-width="3"/><path class="p1" fill="none" stroke="url(#${id})" stroke-width="1.5"/></svg>`);
   squircleRO.observe(el);
 });
@@ -513,7 +513,7 @@ const panel = $('#panel'), chips = $('#chips'), spotsEl = $('#spots'), pop = $('
 let current = null, flight = null, tab = 'how', lastInteract = performance.now();
 
 function renderChips() {
-  chips.innerHTML = ORDER.map(id => `<button class="chip${id === current ? ' on' : ''}" data-id="${id}"><span>${CONTENT[id].name}</span><small>${CONTENT[id].type}</small></button>`).join('');
+  chips.innerHTML = ORDER.map(id => `<button class="chip${id === current ? ' on' : ''}" data-id="${id}"><i class="orb" aria-hidden="true"></i><span>${CONTENT[id].name}</span><small>${CONTENT[id].type}</small></button>`).join('');
 }
 
 function applyLang(l) {
@@ -534,15 +534,25 @@ document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click'
 $('#lang').onclick = e => { e.stopPropagation(); const m = $('#lang-menu'); m.hidden = !m.hidden; e.currentTarget.setAttribute('aria-expanded', !m.hidden); };
 document.addEventListener('click', e => { if (!e.target.closest('.lang-wrap')) { $('#lang-menu').hidden = true; $('#lang').setAttribute('aria-expanded', 'false'); } });
 
+// ícones dos cartões de números (órbita, régua, medidor, planeta, estrela)
+const NUM_ICONS = [
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/></svg>',
+  '<svg viewBox="0 0 24 24"><path d="M3 16l13-13 5 5-13 13z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/></svg>',
+  '<svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/></svg>',
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M3 15c3-1 15-5 18-7"/></svg>',
+  '<svg viewBox="0 0 24 24"><path d="M12 3l2.5 6 6.5.5-5 4.2 1.6 6.3L12 16.6 6.4 20l1.6-6.3-5-4.2 6.5-.5z"/></svg>'
+];
+
 function renderPanel() {
   const d = CONTENT[current];
-  $('#p-type').textContent = d.type;
+  const ix = String(ORDER.indexOf(current) + 1).padStart(2, '0'), tot = String(ORDER.length).padStart(2, '0');
+  $('#p-type').innerHTML = `<i class="tb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/></svg></i><span class="ix">${ix} / ${tot}</span><span>${d.type}</span>`;
   $('#p-name').textContent = d.name;
   $('#p-intro').textContent = d.intro;
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   const body = $('#p-body');
   if (tab === 'how') body.innerHTML = d.how.map(p => `<p>${p}</p>`).join('');
-  else if (tab === 'numbers') body.innerHTML = `<dl class="nums">${d.numbers.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+  else if (tab === 'numbers') body.innerHTML = `<dl class="nums">${d.numbers.map(([k, v], i) => `<div><i class="ni" aria-hidden="true">${NUM_ICONS[i % NUM_ICONS.length]}</i><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
   else body.innerHTML = `<ul class="facts">${d.facts.map(f => `<li>${f}</li>`).join('')}</ul>`;
   body.scrollTop = 0;
 }

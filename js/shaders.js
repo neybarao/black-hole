@@ -73,11 +73,14 @@ vec3 sky(vec3 d){
   float band=exp(-g*g*14.0);
   float cloud=fbm(d*3.2)*0.5+0.5;
   float dust=smoothstep(0.15,0.7,fbm(d*7.5+3.0)*0.5+0.5)*exp(-g*g*90.0);
-  vec3 mw=mix(vec3(0.42,0.5,0.75),vec3(1.0,0.82,0.62),pow(toCore,3.0));
+  vec3 mw=mix(vec3(0.5,0.44,0.85),vec3(1.0,0.8,0.68),pow(toCore,3.0));
   vec3 col=mw*band*cloud*(0.07+0.22*pow(toCore,4.0))*(1.0-dust*0.85);
   // nebulosidade colorida tênue
   float neb=fbm(d*1.6+7.0);
-  col+=mix(vec3(0.05,0.02,0.09),vec3(0.0,0.05,0.08),smoothstep(-0.3,0.4,neb))*smoothstep(-0.1,0.6,neb)*0.5;
+  float neb2=fbm(d*2.8+1.3);
+  vec3 nc=mix(vec3(0.17,0.06,0.34),vec3(0.03,0.08,0.26),smoothstep(-0.3,0.4,neb));
+  nc=mix(nc,vec3(0.26,0.05,0.22),smoothstep(0.15,0.7,neb2)*0.55);
+  col+=nc*smoothstep(-0.1,0.6,neb)*0.34;
   // estrelas
   float dens=band*0.06;
   col+=starLayer(d,140.0,0.955-dens,3.2);
