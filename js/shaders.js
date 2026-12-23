@@ -131,15 +131,34 @@ vec3 heat(float x){
   return c;
 }
 
+// gás turbulento em coordenadas de espiral logarítmica: redemoinhos alongados pelo cisalhamento
+float gas(vec3 hit, float r, float ang, float seed){
+  float lr=log(r);
+  float A=ang+lr*1.7;
+  vec3 q=vec3(cos(A)*1.5,sin(A)*1.5,lr*3.6+seed);
+  vec3 w=vec3(fbm3(q*0.9+seed),fbm3(q*0.9+4.7),fbm3(q*0.9+9.1));
+  q+=w*0.85;
+  float n=fbm(q*1.15)*0.5+0.5;
+  float fil=1.0-abs(snoise(q*vec3(2.3,2.3,3.4)+w*1.6));
+  float fine=1.0-abs(snoise(q*vec3(5.5,5.5,9.0)+w*3.0));
+  return clamp(n*1.0+fil*fil*0.30+fine*fine*0.07-0.17,0.0,1.3);
+}
+
 vec4 disk(vec3 hit, float r, vec3 dir){
   float a=atan(hit.z,hit.x);
   float omega=1.6*pow(r,-1.5);
-  float ang=a+uTime*omega;
-  vec3 q=vec3(cos(ang)*2.4,sin(ang)*2.4,r*1.7);
-  float n=fbm(q)*0.5+0.5;
-  float streak=snoise(vec3(cos(ang)*0.9,sin(ang)*0.9,r*4.0))*0.5+0.5;
-  float tex=mix(n,streak,0.45);
-  tex=pow(clamp(tex,0.0,1.0),1.6)*1.9;
+  // o gás interno gira mais rápido e enrolaria o desenho em listras sem fim;
+  // duas camadas se renovam alternadas, então ele cisalha sem nunca virar anel
+  const float T=15.0;
+  float p0=fract(uTime/T), p1=fract(uTime/T+0.5);
+  float s0=floor(uTime/T), s1=floor(uTime/T+0.5);
+  float base=a+uTime*0.09;
+  float g0=gas(hit,r,base+omega*(p0-0.5)*T,mod(s0,29.0)*3.7);
+  float g1=gas(hit,r,base+omega*(p1-0.5)*T,mod(s1,29.0)*3.7+51.0);
+  float k=abs(1.0-2.0*p0);
+  float g=mix(g0,g1,smoothstep(0.0,1.0,k));
+  // a mistura das camadas perde contraste no meio; compensa
+  float tex=pow(clamp(0.5+(g-0.5)*(1.12+0.5*(1.0-abs(2.0*k-1.0))),0.0,1.5),1.75)*1.75+0.06;
 
   float prof=pow(r/DISK_IN,-0.75)*pow(max(1.0-sqrt(DISK_IN/r),0.0),0.25)*2.6;
   // Doppler relativístico + desvio gravitacional
@@ -149,9 +168,10 @@ vec4 disk(vec3 hit, float r, vec3 dir){
   float delta=1.0/(gamma*(1.0+beta*dot(vdir,dir)));
   float shift=delta*sqrt(1.0-1.0/r);
   float I=prof*pow(shift,3.0)*tex;
-  vec3 col=heat(prof*0.62*shift+0.08)*I*0.8;
-  float edge=smoothstep(DISK_IN,DISK_IN+0.6,r)*(1.0-smoothstep(DISK_OUT-5.0,DISK_OUT,r));
-  float alpha=clamp((0.25+tex*0.9)*edge,0.0,1.0);
+  vec3 col=heat(prof*0.56*shift*(0.72+0.36*min(tex,1.6))+0.04)*I*0.6;
+  float ro=r+(0.55-g)*4.5;
+  float edge=smoothstep(DISK_IN,DISK_IN+0.6,r)*(1.0-smoothstep(DISK_OUT-5.5,DISK_OUT-0.6,ro))*(1.0-smoothstep(DISK_OUT-1.0,DISK_OUT,r));
+  float alpha=clamp((0.12+tex*0.95)*edge,0.0,1.0);
   return vec4(col*edge,alpha);
 }
 
@@ -396,11 +416,17 @@ float capsule(vec3 p, vec3 a, vec3 b, float ra, float rb){
   return length(p-a-ba*h)-mix(ra,rb,h);
 }
 float pillars(vec3 p){
-  vec3 q=p; q.x-=sin((p.y+95.0)*0.022)*6.0;
-  float d=capsule(q,vec3(-45.0,-120.0,0.0),vec3(-30.0,42.0,8.0),21.0,9.0);
-  d=min(d,capsule(q,vec3(18.0,-120.0,-12.0),vec3(12.0,2.0,-6.0),15.0,7.0));
-  d=min(d,capsule(q,vec3(62.0,-120.0,6.0),vec3(55.0,-32.0,2.0),11.0,5.5));
-  return d+snoise(p*0.07)*4.5+snoise(p*0.18)*1.6;
+  vec3 q=p; q.x-=sin((p.y+95.0)*0.022)*6.0; q.z+=sin(p.y*0.035)*4.0;
+  float d=capsule(q,vec3(-52.0,-130.0,0.0),vec3(-31.0,44.0,8.0),24.0,7.5);
+  d=min(d,capsule(q,vec3(-31.0,34.0,8.0),vec3(-17.0,52.0,10.0),7.0,2.5));
+  d=min(d,capsule(q,vec3(16.0,-130.0,-12.0),vec3(13.0,4.0,-6.0),17.0,6.0));
+  d=min(d,capsule(q,vec3(13.0,-4.0,-6.0),vec3(24.0,13.0,-4.0),5.5,2.0));
+  d=min(d,capsule(q,vec3(64.0,-130.0,6.0),vec3(54.0,-30.0,2.0),13.0,4.5));
+  if(d>26.0) return d-9.0;
+  // relevo estirado na vertical: a radiação que vem de cima esculpe dedos e franjas
+  vec3 e=p*vec3(1.0,0.55,1.0);
+  float n=snoise(e*0.055)*5.6+snoise(e*0.13+4.0)*2.8+(1.0-abs(snoise(e*0.24)))*1.6-0.8;
+  return d+n;
 }
 void main(){
   vec3 ro=cameraPosition-uCenter;
@@ -410,30 +436,49 @@ void main(){
   h=sqrt(h);
   float t0=max(-b-h,0.0), t1=-b+h;
   if(t1<=0.0) discard;
-  float dt=(t1-t0)/uSteps;
+  float base=2.0*uR/uSteps;
   float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-  float t=t0+dt*ign;
+  float t=t0+base*ign;
+  vec3 star=vec3(-10.0,95.0,45.0);
   vec3 col=vec3(0.0); float trans=1.0;
-  for(int i=0;i<128;i++){
-    if(float(i)>=uSteps||trans<0.02) break;
+  for(int i=0;i<200;i++){
+    if(t>t1||trans<0.02) break;
     vec3 p=ro+rd*t;
-    float n=fbm3(p*0.011+vec3(0.0,uTime*0.004,0.0))*0.5+0.5;
-    float r=length(p*vec3(1.0,1.3,1.5))/uR+(0.5-n)*0.45;
-    float fall=smoothstep(0.95,0.3,r);
-    if(fall>0.0){
-      float det=snoise(p*0.045)*0.5+0.5;
-      float fine=snoise(p*0.13)*0.5+0.5;
-      float gas=pow(max(n*0.95+det*0.34+fine*0.12-0.66,0.0),1.25)*fall;
-      float m=snoise(p*0.0075+3.0)*0.5+0.5;
-      vec3 ec=mix(vec3(0.02,0.5,0.6),vec3(0.95,0.16,0.24),smoothstep(0.3,0.75,m));
-      ec=mix(ec,vec3(1.0,0.6,0.18),smoothstep(0.55,0.95,snoise(p*0.012+9.0)*0.5+0.5)*0.75);
+    float rr=length(p*vec3(1.0,1.25,1.45))/uR;
+    float dt=base;
+    if(rr<1.05){
       float pd=pillars(p);
-      float dust=smoothstep(1.0,-2.0,pd);
-      // frente de ionização: borda dos pilares iluminada pelas estrelas jovens
-      float rim=exp(-max(pd,0.0)*0.5)*(1.0-dust)*smoothstep(-110.0,40.0,p.y);
-      vec3 emit=ec*gas*0.105+vec3(1.0,0.55,0.25)*rim*0.07;
-      col+=trans*emit*dt;
-      trans*=exp(-(dust*0.6+gas*0.012)*dt);
+      // passo curto perto dos pilares, longo no gás difuso
+      dt=clamp(abs(pd)*0.6,base*0.2,base);
+      vec3 w=vec3(snoise(p*0.012+2.0),snoise(p*0.012+7.0),snoise(p*0.012+13.0));
+      vec3 g=p+w*16.0;
+      float n=fbm3(g*0.011+vec3(0.0,uTime*0.004,0.0))*0.5+0.5;
+      float fall=smoothstep(1.0,0.25,rr+(0.5-n)*0.5);
+      float dust=smoothstep(1.2,-1.6,pd);
+      if(fall>0.0||dust>0.0){
+        float fil=1.0-abs(snoise(g*0.028));
+        float fine=1.0-abs(snoise(g*0.075+w));
+        float gas=pow(max(n*0.92+fil*fil*0.30+fine*fine*0.13-0.60,0.0),1.35)*fall;
+        // azul-petróleo do oxigênio no alto, tons de âmbar e rosa perto da poeira
+        float m=smoothstep(-70.0,75.0,p.y+w.x*45.0);
+        vec3 ec=mix(vec3(0.78,0.30,0.16),vec3(0.06,0.34,0.56),m);
+        ec=mix(ec,vec3(0.70,0.16,0.30),smoothstep(0.15,0.75,w.y)*0.55);
+        ec=mix(ec,vec3(0.32,0.58,0.72),fine*fine*0.28*m);
+        vec3 toS=star-p; float ds=length(toS); toS/=ds;
+        vec3 emit=ec*gas*0.105*(0.75+1.1*exp(-ds*0.016));
+        float near=exp(-max(pd,0.0)*0.42);
+        if(near>0.03){
+          // luz das estrelas jovens rasando a superfície dos pilares
+          float ahead=pillars(p+toS*6.0);
+          float open=smoothstep(-2.5,6.5,ahead-pd+2.0*step(0.0,pd));
+          float tex=0.55+0.45*(1.0-abs(snoise(p*vec3(0.21,0.11,0.21))));
+          float up=smoothstep(-125.0,45.0,p.y);
+          emit+=vec3(1.0,0.60,0.30)*near*(1.0-dust)*open*(0.018+0.082*up)*tex;
+          emit+=vec3(0.55,0.26,0.12)*dust*(0.05+0.34*open)*tex*(0.12+0.75*up);
+        }
+        col+=trans*emit*dt;
+        trans*=exp(-(dust*0.55+gas*0.013)*dt);
+      }
     }
     t+=dt;
   }
@@ -462,23 +507,46 @@ float armDist(float th, float r, float off){
 }
 void main(){
   float r=length(vP);
+  if(r>uR*1.2) discard;
   float rot=-uTime*uSpin*18.0/(r+25.0);
   float th=atan(vP.y,vP.x)-rot;
   vec2 q=vec2(cos(th),sin(th))*r;
-  float disk=exp(-r/(uR*0.26));
-  float bulge=exp(-r*r/(2.0*24.0*24.0));
-  float d=armDist(th,r,0.0);
-  float arm=exp(-d*d/(0.32*0.32))*smoothstep(10.0,45.0,r);
-  float n=fbm3(vec3(q*0.022,1.7))*0.5+0.5;
-  float clump=fbm3(vec3(q*0.06,4.2))*0.5+0.5;
-  float dl=armDist(th,r,-0.2);
-  float dust=exp(-dl*dl/(0.07*0.07))*smoothstep(20.0,60.0,r)*(0.5+0.6*n);
-  float hii=smoothstep(0.66,0.85,clump)*arm*smoothstep(40.0,90.0,r);
-  vec3 warm=vec3(1.0,0.78,0.5), blue=vec3(0.5,0.66,1.0);
-  vec3 col=warm*bulge*1.1;
-  col+=mix(warm,blue,smoothstep(30.0,uR*0.5,r))*disk*(0.12+arm*(0.55+0.5*clump))*0.9;
-  col+=vec3(1.0,0.3,0.5)*hii*disk*1.6;
-  col*=1.0-clamp(dust,0.0,0.85);
-  col*=smoothstep(uR*1.15,uR*0.7,r);
+  // braços irregulares: a espiral ideal é entortada por ruído de larga escala
+  float wob=fbm3(vec3(q*0.011,3.1))*0.42;
+  float t2=th+wob*smoothstep(20.0,90.0,r);
+  float a=t2-uK*log(1.0+r/22.0);
+  // coordenadas ao longo dos braços: filamentos e poeira seguem a espiral
+  float lr=log(r+12.0);
+  vec3 s=vec3(cos(a)*4.6,sin(a)*4.6,lr*4.2);
+  float clump=fbm(vec3(q*0.045,4.2))*0.5+0.5;
+  float fil=fbm(s*1.3)*0.5+0.5;
+  float fine=fbm3(vec3(q*0.17,2.0))*0.5+0.5;
+  float d=armDist(t2,r,0.0), d2=armDist(t2,r,PI*0.5);
+  float open=smoothstep(12.0,55.0,r);
+  float arm=exp(-d*d/(0.42*0.42))*open;
+  float spur=exp(-d2*d2/(0.34*0.34))*smoothstep(50.0,130.0,r)*0.42;
+  float A=arm+spur;
+  float disk=exp(-r/(uR*0.36))*1.25;
+  float bulge=exp(-r/11.0)*1.5+exp(-r*r/(2.0*30.0*30.0))*0.42;
+  float lum=0.20+A*(0.42+1.9*pow(clump,1.5)*(0.6+0.7*fil));
+  lum*=0.72+0.56*fine;
+  vec3 warm=vec3(1.0,0.76,0.50), blue=vec3(0.42,0.60,1.0), old=vec3(0.95,0.72,0.52);
+  float age=clamp(A*1.15*smoothstep(25.0,110.0,r)*(0.45+clump),0.0,1.0);
+  vec3 col=warm*bulge;
+  col+=mix(old,blue,age)*disk*lum*1.25*smoothstep(0.0,30.0,r+8.0);
+  // aglomerados jovens e regiões de hidrogênio, em nós ao longo dos braços
+  float knot=snoise(vec3(q*0.12,6.0))*0.6+snoise(vec3(q*0.27,1.0))*0.4;
+  float on=A*smoothstep(38.0,80.0,r)*disk;
+  col+=vec3(1.0,0.22,0.38)*smoothstep(0.34,0.72,knot)*on*2.6;
+  col+=vec3(0.55,0.75,1.25)*smoothstep(0.42,0.8,snoise(vec3(q*0.15,17.0))*0.65+snoise(vec3(q*0.4,9.0))*0.35)*on*2.6;
+  // poeira: faixa escura na borda interna dos braços e filamentos que se ramificam
+  float dl=armDist(t2,r,-0.24);
+  float ridge=1.0-abs(snoise(s*vec3(1.7,1.7,1.5)+fbm3(s*2.0)));
+  float ridge2=1.0-abs(snoise(vec3(q*0.05,12.0)+fbm3(vec3(q*0.03,5.0))));
+  float dust=exp(-dl*dl/(0.13*0.13))*(0.25+1.0*fil)*smoothstep(14.0,45.0,r);
+  dust+=(pow(ridge,5.0)*0.55+pow(ridge2,6.0)*0.45)*smoothstep(18.0,60.0,r)*(0.35+A);
+  dust*=smoothstep(uR*1.0,uR*0.45,r);
+  col*=exp(-dust*vec3(1.15,1.65,2.3));
+  col*=smoothstep(uR*1.15,uR*0.62,r+(clump-0.5)*70.0);
   gl_FragColor=vec4(max(col,vec3(0.0)),1.0);
 }`;

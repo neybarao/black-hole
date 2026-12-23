@@ -82,6 +82,20 @@ const glowTexture = (() => {
   return t;
 })();
 
+// estrela com os raios de difração do James Webb: seis fortes, dois fracos na horizontal
+const spikeTexture = (() => {
+  const N = 256, d = new Uint8Array(N * N * 4), arms = [[90, 1], [30, 1], [150, 1], [0, 0.45]].map(([a, k]) => [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180), k]);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const X = (x + 0.5) / N * 2 - 1, Y = (y + 0.5) / N * 2 - 1, r = Math.hypot(X, Y);
+    let v = Math.exp(-r * r * 900) * 1.3 + Math.exp(-r * 13) * 0.32;
+    for (const [c, s, k] of arms) { const off = Math.abs(X * s - Y * c); v += k * Math.exp(-off * 130) * Math.exp(-r * 4.6) * Math.max(0, 1 - r) * 0.85; }
+    const i = (y * N + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(Math.min(1, r >= 1 ? 0 : v) * 255);
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+})();
+
 function glowSprite(color, size, intensity = 1) {
   const m = new THREE.SpriteMaterial({ map: glowTexture, color: new THREE.Color(color).multiplyScalar(intensity), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   const s = new THREE.Sprite(m); s.scale.set(size, size, 1); return s;
@@ -149,7 +163,9 @@ const SOLAR_CENTER = V(300, -2300, 3100);
 
 // ---------------------------------------------------------------- corpos
 const bodies = {};
-const backdrop = new Set(scene.children);
+// de cada corpo, só o que está em foco (e o de partida, durante a viagem) é desenhado
+const owned = {}, claimed = new Set(scene.children);
+const own = id => { owned[id] = scene.children.filter(o => !claimed.has(o)); owned[id].forEach(o => claimed.add(o)); };
 
 // ---- Buraco negro
 {
@@ -186,6 +202,7 @@ const backdrop = new Set(scene.children);
   };
 }
 
+own('buraco-negro');
 // ---- Pulsar
 {
   const c = V(320, 40, -220);
@@ -292,6 +309,7 @@ const backdrop = new Set(scene.children);
   };
 }
 
+own('pulsar');
 // ---- Betelgeuse
 {
   const c = V(-520, -40, -360), R = 40;
@@ -344,6 +362,7 @@ const backdrop = new Set(scene.children);
   };
 }
 
+own('betelgeuse');
 // ---- Anã branca + Terra em escala
 {
   const c = V(260, -70, 380), R = 1.8;
@@ -390,6 +409,7 @@ const backdrop = new Set(scene.children);
   };
 }
 
+own('ana-branca');
 // ---- Berçário estelar (volume calculado por raio)
 const nebulaSteps = { value: isMobile ? 36 : 64 };
 {
@@ -410,7 +430,8 @@ const nebulaSteps = { value: isMobile ? 36 : 64 };
   }
   const stars = makePoints(sp, sc, ss, { sharp: 40, max: 3.5 }); stars.renderOrder = 4; g.add(stars);
   const hot = [V(-10, 75, 40), V(45, 62, 30), V(-75, 55, 35)];
-  for (const h of hot) { const s = glowSprite('#cfe2ff', 20, 1.1); s.position.copy(h); s.renderOrder = 5; g.add(s); }
+  const spiked = [...hot.map(h => [h, 62]), [V(82, 18, 60), 26], [V(-104, 6, 55), 30], [V(20, 98, 20), 24], [V(98, 70, 10), 20], [V(-46, 100, 30), 22]];
+  for (const [h, size] of spiked) { const s = glowSprite('#d6e6ff', size, 1.5); s.material.map = spikeTexture; s.position.copy(h); s.renderOrder = 5; g.add(s); }
   const pilMk = marker(g, -30, 46, 8), starMk = marker(g, hot[0].x, hot[0].y, hot[0].z), gasMk = marker(g, 70, 30, -20);
   bodies['nebulosa'] = {
     center: c, dir: V(0.2, 0.12, 1), dist: 290, min: 40, max: 900, occluders: [],
@@ -419,9 +440,10 @@ const nebulaSteps = { value: isMobile ? 36 : 64 };
   };
 }
 
+own('nebulosa');
 // ---- Galáxia espiral
 {
-  const c = V(200, 700, -1300), R = 330, K = 2.3, SPIN = 0.02;
+  const c = V(200, 700, -1300), R = 330, K = 3.3, SPIN = 0.02;
   const g = new THREE.Group(); g.position.copy(c); g.rotation.set(-0.45, 0, 0.18); scene.add(g);
   const armAngle = (arm, r) => arm * Math.PI + K * Math.log(1 + r / 22);
   const N = isMobile ? 32000 : 85000, p = [], col = [], sz = [];
@@ -447,14 +469,14 @@ const nebulaSteps = { value: isMobile ? 36 : 64 };
     col.push((warm[0] + (blue[0] - warm[0]) * t) * k, (warm[1] + (blue[1] - warm[1]) * t) * k, (warm[2] + (blue[2] - warm[2]) * t) * k);
     sz.push(rand(1.4, 3.2));
   }
-  g.add(makePoints(p, col, sz, { alpha: 0.9, sharp: 18, spin: SPIN, max: 3.5 }));
+  g.add(makePoints(p, col, sz, { alpha: 0.5, sharp: 24, spin: SPIN, max: 2.6 }));
   const ND = isMobile ? 7000 : 18000, dp = [], dc = [], ds = [];
   for (let i = 0; i < ND; i++) {
     const r = 25 + Math.random() * R * 0.85, th = armAngle(Math.floor(Math.random() * 2), r) - 0.2 + gauss() * 0.06;
     dp.push(Math.cos(th) * r + gauss() * 4, gauss() * 1.4, Math.sin(th) * r + gauss() * 4);
     dc.push(0.05, 0.035, 0.03); ds.push(rand(5, 10));
   }
-  const dustP = makePoints(dp, dc, ds, { additive: false, alpha: 0.16, sharp: 9, spin: SPIN, max: 8 }); dustP.renderOrder = 2; g.add(dustP);
+  const dustP = makePoints(dp, dc, ds, { additive: false, alpha: 0.10, sharp: 9, spin: SPIN, max: 8 }); dustP.renderOrder = 2; g.add(dustP);
   const diskMat = new THREE.ShaderMaterial({
     vertexShader: S.galaxyVert, fragmentShader: S.galaxyFrag,
     uniforms: { uTime, uR: { value: R }, uK: { value: K }, uSpin: { value: SPIN } },
@@ -462,8 +484,8 @@ const nebulaSteps = { value: isMobile ? 36 : 64 };
   });
   const diskGeo = new THREE.PlaneGeometry(R * 2.4, R * 2.4, 1, 1); diskGeo.rotateX(-Math.PI / 2);
   const diskMesh = new THREE.Mesh(diskGeo, diskMat); diskMesh.renderOrder = 0; g.add(diskMesh);
-  g.add(glowSprite('#ffd9a8', 120, 0.3));
-  g.add(glowSprite('#fff1dc', 30, 0.7));
+  g.add(glowSprite('#ffd9a8', 120, 0.12));
+  g.add(glowSprite('#fff1dc', 22, 0.4));
   const mkBase = [[0, 0], [R * 0.36, 1], [R * 0.55, 0]].map(([r, arm]) => { const th = armAngle(arm, r); return [Math.cos(th) * r, Math.sin(th) * r, r]; });
   const mks = mkBase.map(([x, z]) => marker(g, x, 0, z));
   const bulgeMk = marker(g, 0, 26, 0);
@@ -485,8 +507,8 @@ const nebulaSteps = { value: isMobile ? 36 : 64 };
 }
 
 
+own('galaxia');
 // ---- Sistema solar
-const deepObjects = scene.children.filter(o => !backdrop.has(o));
 const solar = createSolar({ scene, camera, renderer, uTime, center: SOLAR_CENTER, isMobile, makePoints, glowSprite });
 Object.assign(bodies, solar.bodies);
 let solarWarm = false;
@@ -541,7 +563,7 @@ document.querySelectorAll('.lg').forEach(el => {
 const $ = s => document.querySelector(s);
 const T = k => UI[lang][k] ?? UI.pt[k];
 const panel = $('#panel'), chips = $('#chips'), spotsEl = $('#spots'), pop = $('#pop');
-let labelSize = null;
+let labelSize = null, leaving = null;
 let current = null, flight = null, tab = 'how', lastInteract = performance.now();
 
 function renderChips() {
@@ -607,6 +629,7 @@ function buildSpots() {
 
 function select(id, instant = false) {
   if (!bodies[id]) return;
+  leaving = current;
   const newGroup = !current || groupOf(current) !== groupOf(id);
   current = id;
   solar.setCurrent(id);
@@ -906,7 +929,7 @@ function frame(now) {
   for (const id in bodies) bodies[id].update?.(t, camBasis);
   sky.position.copy(camera.position);
   const near = camera.position.distanceTo(solar.center) < 1900;
-  solar.root.visible = near; for (const o of deepObjects) o.visible = !near;
+  solar.root.visible = near; for (const id in owned) { const v = !near && (id === (current || 'buraco-negro') || (!!flight && id === leaving)); for (const o of owned[id]) o.visible = v; }
   if (near) solar.face();
 
   composer.render();
