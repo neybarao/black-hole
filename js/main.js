@@ -5,12 +5,17 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import * as S from './shaders.js?v=16';
-import { CONTENT as CONTENT_PT, ORDER } from './content.js?v=16';
-import { CONTENT_EN } from './content-en.js?v=16';
-import { CONTENT_ES } from './content-es.js?v=16';
-import { UI, LANG_NAMES, detectLang } from './i18n.js?v=16';
-const LANGS = { pt: CONTENT_PT, en: CONTENT_EN, es: CONTENT_ES };
+import * as S from './shaders.js?v=17';
+import { createSolar, SOLAR_ORDER } from './solar.js?v=17';
+import { SOLAR_TEXT } from './content-solar.js?v=17';
+import { CONTENT as CONTENT_PT, ORDER as DEEP_ORDER } from './content.js?v=17';
+import { CONTENT_EN } from './content-en.js?v=17';
+import { CONTENT_ES } from './content-es.js?v=17';
+import { UI, LANG_NAMES, detectLang } from './i18n.js?v=17';
+const LANGS = { pt: { ...CONTENT_PT, ...SOLAR_TEXT.pt }, en: { ...CONTENT_EN, ...SOLAR_TEXT.en }, es: { ...CONTENT_ES, ...SOLAR_TEXT.es } };
+const GROUPS = { deep: DEEP_ORDER, solar: SOLAR_ORDER };
+const ORDER = [...DEEP_ORDER, ...SOLAR_ORDER];
+const groupOf = id => SOLAR_ORDER.includes(id) ? 'solar' : 'deep';
 let lang = detectLang();
 let CONTENT = LANGS[lang];
 
@@ -50,6 +55,9 @@ let autoSpin = false;
 const spinQ = new THREE.Quaternion(), spinV = new THREE.Vector3();
 
 const composer = new EffectComposer(renderer);
+// a cena é desenhada no segundo alvo; suavização de bordas só nele
+const MSAA = isMobile ? 2 : 4;
+composer.renderTarget2.samples = MSAA;
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new ShaderPass(S.sanitizeShader));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.7, 0.5, 0.85);
@@ -122,11 +130,15 @@ const sky = new THREE.Mesh(
 );
 sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
 
+// o sistema solar fica longe dos demais corpos: de lá, o céu é só o fundo de estrelas
+const SOLAR_CENTER = V(300, -2300, 3100);
+
 // estrelas próximas (paralaxe ao viajar)
 {
   const n = isMobile ? 2500 : 5000, pos = [], col = [], size = [];
   for (let i = 0; i < n; i++) {
     const d = V(gauss(), gauss(), gauss()).normalize().multiplyScalar(rand(600, 5000));
+    if (d.distanceTo(SOLAR_CENTER) < 700) continue;
     pos.push(d.x, d.y, d.z);
     const warm = Math.random();
     col.push(...(warm < 0.3 ? [1.4, 1.0, 0.75] : warm < 0.8 ? [1.2, 1.2, 1.3] : [0.8, 0.95, 1.6]));
@@ -137,6 +149,7 @@ sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
 
 // ---------------------------------------------------------------- corpos
 const bodies = {};
+const backdrop = new Set(scene.children);
 
 // ---- Buraco negro
 {
@@ -472,6 +485,20 @@ const nebulaSteps = { value: isMobile ? 36 : 64 };
 }
 
 
+// ---- Sistema solar
+const deepObjects = scene.children.filter(o => !backdrop.has(o));
+const solar = createSolar({ scene, camera, renderer, uTime, center: SOLAR_CENTER, isMobile, makePoints, glowSprite });
+Object.assign(bodies, solar.bodies);
+let solarWarm = false;
+function warmSolar() {
+  if (solarWarm) return;
+  solarWarm = true; solar.load();
+  // compila os shaders no mesmo alvo do composer, para a viagem não engasgar
+  const vis = solar.root.visible; solar.root.visible = true;
+  renderer.setRenderTarget(composer.renderTarget1); renderer.compile(scene, camera); renderer.setRenderTarget(null);
+  solar.root.visible = vis;
+}
+
 // ---------------------------------------------------------------- squircle (superelipse) para o vidro líquido
 function squirclePath(w, h, r, inset = 0, n = 4.6) {
   r = Math.max(0, Math.min(r, w / 2, h / 2) - inset);
@@ -514,10 +541,14 @@ document.querySelectorAll('.lg').forEach(el => {
 const $ = s => document.querySelector(s);
 const T = k => UI[lang][k] ?? UI.pt[k];
 const panel = $('#panel'), chips = $('#chips'), spotsEl = $('#spots'), pop = $('#pop');
+let labelSize = null;
 let current = null, flight = null, tab = 'how', lastInteract = performance.now();
 
 function renderChips() {
-  chips.innerHTML = ORDER.map(id => `<button class="chip${id === current ? ' on' : ''}" data-id="${id}"><i class="orb" aria-hidden="true"></i><span>${CONTENT[id].name}</span><small>${CONTENT[id].type}</small></button>`).join('');
+  const group = groupOf(current || startId);
+  document.querySelectorAll('#groups button').forEach(b => b.setAttribute('aria-pressed', b.dataset.g === group));
+  chips.dataset.g = group;
+  chips.innerHTML = GROUPS[group].map(id => `<button class="chip${id === current ? ' on' : ''}" data-id="${id}"><i class="orb" aria-hidden="true"></i><span>${CONTENT[id].name}</span><small>${CONTENT[id].type}</small></button>`).join('');
 }
 
 function applyLang(l) {
@@ -549,7 +580,9 @@ const NUM_ICONS = [
 
 function renderPanel() {
   const d = CONTENT[current];
-  const ix = String(ORDER.indexOf(current) + 1).padStart(2, '0'), tot = String(ORDER.length).padStart(2, '0');
+  const list = GROUPS[groupOf(current)];
+  const ix = String(list.indexOf(current) + 1).padStart(2, '0'), tot = String(list.length).padStart(2, '0');
+  $('#credit').hidden = groupOf(current) !== 'solar';
   $('#p-type').innerHTML = `<i class="tb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/></svg></i><span class="ix">${ix} / ${tot}</span><span>${d.type}</span>`;
   $('#p-name').textContent = d.name;
   $('#p-intro').textContent = d.intro;
@@ -562,14 +595,23 @@ function renderPanel() {
 }
 
 function buildSpots() {
-  const d = CONTENT[current];
-  spotsEl.innerHTML = Object.keys(bodies[current].spots).map(k => `<button class="spot" data-k="${k}"><i></i><span>${d.spots[k][0]}</span></button>`).join('');
+  const d = CONTENT[current], links = bodies[current].links;
+  // na visão geral, cada planeta é um atalho para visitá-lo
+  spotsEl.innerHTML = Object.keys(bodies[current].spots).map(k => d.spots[k]
+    ? `<button class="spot" data-k="${k}"><i></i><span>${d.spots[k][0]}</span></button>`
+    : `<button class="spot link" data-k="${k}" data-go="${k}"><i></i><span>${CONTENT[k].name}</span></button>`).join('');
+  spotsEl.classList.toggle('links', !!links);
+  labelSize = null;
   closePop();
 }
 
 function select(id, instant = false) {
   if (!bodies[id]) return;
+  const newGroup = !current || groupOf(current) !== groupOf(id);
   current = id;
+  solar.setCurrent(id);
+  if (groupOf(id) === 'solar') warmSolar();
+  if (newGroup) renderChips();
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === id));
   chips.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: instant ? 'auto' : 'smooth' });
   panel.classList.add('swap');
@@ -581,6 +623,7 @@ function select(id, instant = false) {
 
 function flyTo(id, instant) {
   const b = bodies[id];
+  b.prepare?.();
   const fit = camera.aspect < 1 ? Math.min(1.9, Math.pow(1 / camera.aspect, 0.75)) : 1;
   const endPos = b.center.clone().addScaledVector(b.dir.clone().normalize(), b.dist * fit);
   autoSpin = false;
@@ -589,8 +632,14 @@ function flyTo(id, instant) {
     finishFlight(b); return;
   }
   const startPos = camera.position.clone(), d = startPos.distanceTo(endPos);
-  const mid = startPos.clone().lerp(endPos, 0.5).add(V(0, d * 0.18, 0));
-  flight = { upEnd: V(0, 1, 0), t0: performance.now(), dur: clamp(1600 + d * 1.6, 2200, 5200), startPos, endPos, mid, st: controls.target.clone(), et: b.center.clone(), b };
+  let lift = d * 0.18;
+  if (b.solar) {
+    // desvia por cima do Sol quando a rota passaria perto dele
+    const ab = endPos.clone().sub(startPos), k = clamp(solar.center.clone().sub(startPos).dot(ab) / ab.lengthSq(), 0, 1);
+    if (k > 0 && k < 1 && startPos.clone().addScaledVector(ab, k).distanceTo(solar.center) < solar.sunR * 2.6) lift = Math.max(lift, solar.sunR * 7);
+  }
+  const mid = startPos.clone().lerp(endPos, 0.5).add(V(0, lift, 0));
+  flight = { upEnd: V(0, 1, 0), t0: performance.now(), dur: clamp(1600 + d * 1.6, 2200, 5200), startPos, endPos, mid, st: controls.target.clone(), et: b.center, off: endPos.clone().sub(b.center), b };
   controls.enabled = false;
   controls.minDistance = 0; controls.maxDistance = Infinity;
   document.body.classList.add('flying');
@@ -606,6 +655,7 @@ function finishFlight(b) {
 }
 
 chips.addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) select(c.dataset.id); });
+$('#groups').addEventListener('click', e => { const g = e.target.closest('button')?.dataset.g; if (g && g !== groupOf(current)) select(GROUPS[g][0]); });
 const step = k => select(ORDER[(ORDER.indexOf(current) + k + ORDER.length) % ORDER.length]);
 $('#prev').onclick = () => step(-1);
 $('#next').onclick = () => step(1);
@@ -621,6 +671,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { const id = location.hash.slice(1); if (id !== current && bodies[id]) select(id); });
 
+const startId = bodies[location.hash.slice(1)] ? location.hash.slice(1) : 'buraco-negro';
 applyLang(lang);
 
 // pontos de interesse
@@ -628,6 +679,7 @@ let popKey = null;
 spotsEl.addEventListener('click', e => {
   const b = e.target.closest('.spot'); if (!b) return;
   e.stopPropagation();
+  if (b.dataset.go) return select(b.dataset.go);
   if (popKey === b.dataset.k) return closePop();
   popKey = b.dataset.k;
   const [t, txt] = CONTENT[current].spots[popKey];
@@ -718,6 +770,7 @@ async function shoot() {
   const [W, H] = outSize(), g = guideRect();
   let blob = null;
   try {
+    if (isMobile) composer.renderTarget2.samples = 0; // 4K já é nítido e poupa memória
     renderer.setPixelRatio(1); renderer.setSize(W, H, false);
     composer.setPixelRatio(1); composer.setSize(W, H);
     camera.aspect = innerWidth / innerHeight;
@@ -728,9 +781,9 @@ async function shoot() {
     sky.position.copy(camera.position);
     composer.render();
     const p = new Promise(r => renderer.domElement.toBlob(r, 'image/jpeg', 0.95));
-    camera.clearViewOffset(); resize(); nebulaSteps.value = prevSteps;
+    camera.clearViewOffset(); composer.renderTarget2.samples = MSAA; resize(); nebulaSteps.value = prevSteps;
     blob = await p;
-  } catch (err) { camera.clearViewOffset(); resize(); }
+  } catch (err) { camera.clearViewOffset(); composer.renderTarget2.samples = MSAA; resize(); }
   shooting = false; shotBtn.disabled = false;
   if (!blob) { phStatus.textContent = T('photoFail'); setTimeout(() => phStatus.textContent = '', 3500); return; }
   document.body.classList.remove('flash'); void document.body.offsetWidth; document.body.classList.add('flash');
@@ -774,15 +827,43 @@ function occluded(p, list) {
 function updateSpots() {
   const b = bodies[current]; if (!b) return;
   const els = spotsEl.children; let i = 0;
+  if (b.links) labelSize ??= [...els].map(el => el.querySelector('span').offsetWidth + 34);
+  const placed = [];
   for (const k in b.spots) {
     const el = els[i++]; if (!el) break;
     const p = b.spots[k](camBasis);
     if (p) proj.copy(p).project(camera);
-    const hidden = !p || flight || proj.z > 1 || Math.abs(proj.x) > 1.05 || Math.abs(proj.y) > 1.05 || occluded(p, b.occluders);
+    const hidden = !p || flight || proj.z > 1 || Math.abs(proj.x) > 1.05 || Math.abs(proj.y) > 1.05 || (!b.noOcc?.[k] && occluded(p, b.occluders));
     el.classList.toggle('hide', !!hidden);
-    if (!hidden) el.style.transform = `translate(${(proj.x * 0.5 + 0.5) * innerWidth}px,${(-proj.y * 0.5 + 0.5) * innerHeight}px)`;
+    if (hidden) continue;
+    const x = (proj.x * 0.5 + 0.5) * innerWidth, y = (-proj.y * 0.5 + 0.5) * innerHeight;
+    el.style.transform = `translate(${x}px,${y}px)`;
+    if (b.links) {
+      // esconde o nome que cairia em cima de outro; o ponto continua clicável
+      const box = [x - 12, y - 13, x + labelSize[i - 1], y + 13];
+      const hit = placed.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]);
+      el.classList.toggle('mute', hit); placed.push(hit ? [x - 12, y - 13, x + 12, y + 13] : box);
+    }
   }
   if (popKey && !pop.hidden && innerWidth >= 760) { const btn = spotsEl.querySelector(`[data-k="${popKey}"]`); if (btn && !btn.classList.contains('hide')) placePop(btn); }
+}
+
+// centraliza os corpos do sistema solar no espaço livre: entre a lista e o painel, ou acima dele no celular
+let shiftX = 0, shiftY = 0;
+function updateShift(dt) {
+  const cl = document.body.classList;
+  let gx = 0, gy = 0;
+  if (current && bodies[current].solar && !cl.contains('cinema') && !cl.contains('photo')) {
+    const hidden = cl.contains('no-panel');
+    if (innerWidth > 760) gx = ((hidden ? 0 : panel.offsetWidth) - $('#dock').offsetWidth) / 2;
+    else gy = Math.min(innerHeight * 0.24, (innerHeight - (hidden ? $('#dock').offsetTop : panel.offsetTop) - 56) / 2);
+  }
+  const k = reduceMotion ? 1 : 1 - Math.exp(-dt * 3.5);
+  const ease = (v, goal) => Math.abs(goal - v) < 0.3 ? goal : v + (goal - v) * k;
+  const x = ease(shiftX, gx), y = ease(shiftY, gy), on = !!(x || y);
+  if (x === shiftX && y === shiftY && on === !!camera.view?.enabled) return;
+  shiftX = x; shiftY = y;
+  if (on) camera.setViewOffset(innerWidth, innerHeight, x, y, innerWidth, innerHeight); else camera.clearViewOffset();
 }
 
 let frames = 0, fpsT = performance.now(), started = false;
@@ -794,7 +875,13 @@ function frame(now) {
   if (!reduceMotion && !photoPaused) uTime.value += dt;
   const t = uTime.value;
 
+  updateShift(dt);
+  // o planeta em foco se move na órbita e a câmera vai junto
+  const moved = solar.update(reduceMotion || photoPaused ? 0 : dt, dt, reduceMotion);
+  if (!flight && current && bodies[current].solar) { camera.position.add(moved); controls.target.add(moved); }
+
   if (flight) {
+    flight.endPos.copy(flight.b.center).add(flight.off);
     const k = clamp((now - flight.t0) / flight.dur, 0, 1), e = easeIO(k);
     const a = flight.startPos, m = flight.mid, z = flight.endPos, u = 1 - e;
     camera.position.set(u * u * a.x + 2 * u * e * m.x + e * e * z.x, u * u * a.y + 2 * u * e * m.y + e * e * z.y, u * u * a.z + 2 * u * e * m.z + e * e * z.z);
@@ -818,11 +905,14 @@ function frame(now) {
   if (current) camBasis.toCam.copy(camera.position).sub(bodies[current].center).normalize();
   for (const id in bodies) bodies[id].update?.(t, camBasis);
   sky.position.copy(camera.position);
+  const near = camera.position.distanceTo(solar.center) < 1900;
+  solar.root.visible = near; for (const o of deepObjects) o.visible = !near;
+  if (near) solar.face();
 
   composer.render();
   updateSpots();
 
-  if (!started) { started = true; document.body.classList.add('ready'); }
+  if (!started) { started = true; document.body.classList.add('ready'); if (!isMobile) setTimeout(warmSolar, 8000); }
   frames++;
   if (now - fpsT > 2500) {
     const fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now;
@@ -831,6 +921,7 @@ function frame(now) {
 }
 
 function resize() {
+  if (camera.view?.enabled) camera.clearViewOffset();
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
@@ -845,7 +936,6 @@ addEventListener('resize', resize);
 // ---------------------------------------------------------------- início
 camera.lookAt(0, 0, 0);
 requestAnimationFrame(frame);
-const startId = bodies[location.hash.slice(1)] ? location.hash.slice(1) : 'buraco-negro';
 $('#start').onclick = () => {
   document.body.classList.add('started');
   select(startId);

@@ -99,7 +99,8 @@ void main(){
 }`;
 export const skyFrag = NOISE + SKY + /* glsl */`
 varying vec3 vDir;
-void main(){ gl_FragColor=vec4(sky(normalize(vDir)),1.0); }`;
+// teto de brilho: uma estrela de um pixel só, muito intensa, vira um quadrado no bloom
+void main(){ gl_FragColor=vec4(min(sky(normalize(vDir)),vec3(1.5)),1.0); }`;
 
 // --------- Buraco negro (Schwarzschild, unidades: raio do horizonte = 1) ---------
 export const bhVert = /* glsl */`

@@ -110,6 +110,7 @@ body:not(.started) #top,body:not(.started) #panel,body:not(.started) #dock,body:
 .facts li{position:relative;padding:0 0 12px 18px;color:#ccd3e1;font-size:15px}
 .facts li::before{content:"";position:absolute;left:2px;top:.62em;width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--violet),0 0 3px #fff}
 .note{margin:10px 0 0;font-size:12px;color:#7d879b;line-height:1.4}
+.note.credit{margin-top:4px}.credit a{color:inherit;text-underline-offset:2px}
 body.no-panel #panel{opacity:0;transform:translateX(20px);pointer-events:none}
 
 /* dock */
@@ -131,6 +132,26 @@ body.no-panel #panel{opacity:0;transform:translateX(20px);pointer-events:none}
 .chip[data-id=nebulosa] .orb{background:radial-gradient(circle at 30% 70%,#ff9ad8 0,transparent 42%),radial-gradient(circle at 70% 35%,#6fe0ff 0,transparent 40%),radial-gradient(circle,#8a4dff 0,#2b1670 75%)}
 .chip[data-id=galaxia] .orb{background:radial-gradient(circle,#fff6dc 0,#ffd9a0 12%,transparent 26%),conic-gradient(from 30deg,#4b3aa8,#b8a4ff,#2a1f6e,#9db4ff,#4b3aa8);}
 
+/* planetas: miniaturas geradas a partir dos próprios mapas */
+#chips[data-g=solar] .orb{background:url(../img/planets/miniaturas.webp) 0 0/900% 100% no-repeat;box-shadow:none}
+#chips .chip[data-id=sol] .orb{background-position:0% 0}
+#chips .chip[data-id=mercurio] .orb{background-position:12.5% 0}
+#chips .chip[data-id=venus] .orb{background-position:25% 0}
+#chips .chip[data-id=terra] .orb{background-position:37.5% 0}
+#chips .chip[data-id=marte] .orb{background-position:50% 0}
+#chips .chip[data-id=jupiter] .orb{background-position:62.5% 0}
+#chips .chip[data-id=saturno] .orb{background-position:75% 0}
+#chips .chip[data-id=urano] .orb{background-position:87.5% 0}
+#chips .chip[data-id=netuno] .orb{background-position:100% 0}
+#chips .chip[data-id=saturno] .orb{transform:scale(1.25)}
+#chips[data-g=solar] [data-id=sistema-solar] .orb{background:radial-gradient(circle,#fff3cf 0 9%,#ffb347 15%,transparent 24%),radial-gradient(circle at 76% 32%,#8fb4ff 0 5%,transparent 8%),radial-gradient(circle at 18% 66%,#ffcf9e 0 7%,transparent 10%),repeating-radial-gradient(circle,transparent 0 21%,rgba(180,165,255,.55) 22% 24%,transparent 25%),#0d0a2c;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 0 14px rgba(124,92,255,.25)}
+
+/* regiões */
+#groups{display:flex;gap:4px;margin-bottom:6px}
+#groups button{flex:1;border:0;background:none;border-radius:16px;min-height:36px;padding:0 8px;font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;transition:background .2s,color .2s}
+#groups button:hover{color:var(--ink)}
+#groups button[aria-pressed=true]{color:#fff;background:rgba(160,140,255,.16);box-shadow:inset 0 0 0 1px var(--line)}
+
 #hint{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(22px + var(--safe-b));margin:0;font-size:13px;color:var(--muted);letter-spacing:.04em}
 #hint.gone{opacity:0}
 
@@ -142,6 +163,10 @@ body.no-panel #panel{opacity:0;transform:translateX(20px);pointer-events:none}
 .spot i::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:1px solid rgba(179,164,255,.7);animation:ping 2.4s ease-out infinite}
 .spot span{font-size:12.5px;font-weight:500;padding:4px 10px;border-radius:999px;background:rgba(14,9,40,.66);border:1px solid rgba(180,165,255,.28);white-space:nowrap;backdrop-filter:blur(8px)}
 .spot.hide{opacity:0;pointer-events:none}
+.spot.link i{background:none;border-color:rgba(215,205,255,.32);box-shadow:none;width:26px;height:26px;margin:-2px}
+.spot.link i::before,.spot.link i::after{display:none}
+.spot.link:hover i,.spot.link:focus-visible i{border-color:#fff;box-shadow:0 0 16px var(--glow)}
+.spot.mute span{opacity:0}.spot.mute:hover span,.spot.mute:focus-visible span{opacity:1}
 @keyframes ping{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.5);opacity:0}}
 body.flying #spots,body.cinema #spots{opacity:0}
 #pop{position:fixed;z-index:8;left:0;top:0;width:300px;padding:20px 22px;background:rgba(14,9,40,.82);border:1px solid var(--line);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
@@ -184,10 +209,11 @@ body.photo.flash::after{content:"";position:fixed;inset:0;background:#fff;z-inde
 /* desktop: lista vertical de corpos à esquerda, como um índice de navegação */
 @media (min-width:761px){
   #dock{left:max(2.4vw,14px);top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column;max-width:none;max-height:calc(100% - 200px)}
+  #dock .ico{flex:none}
   #dock .ico svg{transform:rotate(90deg)}
   .chips-wrap{padding:8px}
   #chips{flex-direction:column;gap:4px;overflow-x:visible;overflow-y:auto;scroll-snap-type:y mandatory;max-height:calc(100vh - 320px)}
-  .chip{min-width:200px;padding-right:30px;position:relative}
+  .chip{min-width:216px;padding-right:30px;position:relative}
   .chip.on::after{content:"";position:absolute;right:14px;top:50%;width:7px;height:7px;border:solid #fff;border-width:1.6px 1.6px 0 0;transform:translateY(-50%) rotate(45deg)}
 }
 
@@ -197,12 +223,12 @@ body.photo.flash::after{content:"";position:fixed;inset:0;background:#fff;z-inde
   .brand{font-size:20px}
   .tools{gap:5px}
   .ico{width:40px;height:40px}
-  #panel{left:10px;right:10px;width:auto;top:auto;bottom:calc(92px + var(--safe-b));max-height:calc(var(--vh,1vh)*100 - 180px);padding:22px 22px 16px}
+  #panel{left:10px;right:10px;width:auto;top:auto;bottom:calc(132px + var(--safe-b));max-height:calc(var(--vh,1vh)*100 - 220px);padding:22px 22px 16px}
   #panel h2{font-size:32px;margin:4px 0 6px}
   .intro-t{font-size:14.5px;margin-bottom:10px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   #panel:not(.open) .tabs,#panel:not(.open) .p-body,#panel:not(.open) .note{display:none}
   #panel.open .intro-t{-webkit-line-clamp:unset;display:block}
-  #panel.open{max-height:62vh}
+  #panel.open{max-height:58vh}
   .more{display:inline-flex;align-items:center;align-self:flex-start;border:1px solid var(--line);background:none;border-radius:999px;padding:0 14px;min-height:40px;font-size:13.5px;margin-bottom:8px}
   #panel.open .more::after{content:" ↓"}
   #panel:not(.open) .more::after{content:" ↑"}
@@ -213,7 +239,7 @@ body.photo.flash::after{content:"";position:fixed;inset:0;background:#fff;z-inde
   .chips-wrap{max-width:calc(100vw - 20px)}
   .chip .orb{width:28px;height:28px}
   .spot span{font-size:11.5px;padding:3px 8px}
-  #pop{left:10px!important;right:10px;width:auto;top:auto;bottom:calc(84px + var(--safe-b));transform:none!important}
+  #pop{left:10px!important;right:10px;width:auto;top:auto;bottom:calc(124px + var(--safe-b));transform:none!important}
   .ph-bar{gap:6px;padding:6px;border-radius:20px}
   .ratio{padding:4px 9px}
   .ph-opt{padding:0 11px;font-size:13px}

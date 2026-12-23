@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Horizon — buracos negros e outros abismos do cosmos</title>
-<meta id="meta-desc" name="description" content="Explore em 3D um buraco negro, um pulsar, Betelgeuse, uma anã branca, um berçário estelar e uma galáxia espiral. Descubra como funcionam e tire fotos em 4K.">
+<meta id="meta-desc" name="description" content="Explore em 3D o Sistema Solar com seus oito planetas, um buraco negro, um pulsar, Betelgeuse, uma nebulosa e uma galáxia espiral. Descubra como funcionam e tire fotos em 4K.">
 <meta name="theme-color" content="#04031a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Special+Gothic+Condensed+One&family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="css/style.css?v=16">
+<link rel="stylesheet" href="css/style.css?v=17">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/build/three.module.js",
@@ -25,7 +25,7 @@
   <div class="intro-in">
     <p class="kicker" data-i18n="kicker">Uma viagem pelos objetos mais extremos do Universo</p>
     <h1>Horizon</h1>
-    <p class="lead" data-i18n="lead">Chegue perto de um buraco negro, veja a luz se curvar, atravesse o feixe de um pulsar e descubra como funcionam os corpos celestes mais intrigantes que conhecemos.</p>
+    <p class="lead" data-i18n="lead">Chegue perto de um buraco negro, veja a luz se curvar, atravesse o feixe de um pulsar e visite os planetas do nosso Sistema Solar.</p>
     <div class="langs" role="group" aria-label="Idioma"><button data-lang="pt">PT</button><button data-lang="en">EN</button><button data-lang="es">ES</button></div>
     <button id="start" class="btn-primary" data-i18n="start">Iniciar viagem</button>
     <p class="small" data-i18n="controlsHint">Arraste para girar · role ou faça pinça para aproximar · melhor com fones</p>
@@ -64,6 +64,7 @@
   </div>
   <div id="p-body" class="p-body"></div>
   <p class="note" data-i18n="note">Cena artística, fora de escala. Valores aproximados: as estimativas variam entre estudos.</p>
+  <p id="credit" class="note credit" hidden><span data-i18n="credit">Mapas dos planetas:</span> <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), NASA</p>
 </aside>
 
 <div id="spots"></div>
@@ -77,7 +78,7 @@
 
 <nav id="dock" aria-label="Corpos celestes">
   <button id="prev" data-i18n-aria="prev" class="ico" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <div class="chips-wrap lg" data-r="30"><div id="chips"></div></div>
+  <div class="chips-wrap lg" data-r="30"><div id="groups" role="group" data-i18n-aria="groups" aria-label="Regiões"><button data-g="deep" data-i18n="groupDeep">Espaço profundo</button><button data-g="solar" data-i18n="groupSolar">Sistema Solar</button></div><div id="chips"></div></div>
   <button id="next" data-i18n-aria="next" class="ico" aria-label="Próximo"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
 </nav>
 
@@ -99,6 +100,6 @@
   <button id="ph-save" class="ph-opt ph-save" data-i18n="saveImage" hidden></button>
 </section>
 
-<script type="module" src="js/main.js?v=16"></script>
+<script type="module" src="js/main.js?v=17"></script>
 </body>
 </html>
