@@ -5,13 +5,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import * as S from './shaders.js?v=17';
-import { createSolar, SOLAR_ORDER } from './solar.js?v=17';
-import { SOLAR_TEXT } from './content-solar.js?v=17';
-import { CONTENT as CONTENT_PT, ORDER as DEEP_ORDER } from './content.js?v=17';
-import { CONTENT_EN } from './content-en.js?v=17';
-import { CONTENT_ES } from './content-es.js?v=17';
-import { UI, LANG_NAMES, detectLang } from './i18n.js?v=17';
+import * as S from './shaders.js?v=18';
+import { createSolar, SOLAR_ORDER } from './solar.js?v=18';
+import { SOLAR_TEXT } from './content-solar.js?v=18';
+import { CONTENT as CONTENT_PT, ORDER as DEEP_ORDER } from './content.js?v=18';
+import { CONTENT_EN } from './content-en.js?v=18';
+import { CONTENT_ES } from './content-es.js?v=18';
+import { UI, LANG_NAMES, detectLang } from './i18n.js?v=18';
 const LANGS = { pt: { ...CONTENT_PT, ...SOLAR_TEXT.pt }, en: { ...CONTENT_EN, ...SOLAR_TEXT.en }, es: { ...CONTENT_ES, ...SOLAR_TEXT.es } };
 const GROUPS = { deep: DEEP_ORDER, solar: SOLAR_ORDER };
 const ORDER = [...DEEP_ORDER, ...SOLAR_ORDER];
@@ -138,16 +138,60 @@ function glowShell(center, r, width, color, pow = 2.2, scale = 1) {
 const marker = (parent, x, y, z) => { const o = new THREE.Object3D(); o.position.set(x, y, z); parent.add(o); return o; };
 
 // ---------------------------------------------------------------- céu
+// O mapa é equatorial. No sistema solar, o plano das órbitas é a eclíptica de verdade, então as
+// constelações aparecem onde estariam; no espaço profundo o céu gira para o centro da galáxia ficar ao fundo.
+const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat); black.needsUpdate = true;
+const skyU = { uSkyM: { value: new THREE.Matrix3() }, uMilky: { value: black }, uStarMap: { value: black } };
+const SKY_SOLAR = (() => {
+  const e = 23.4393 * Math.PI / 180, c = Math.cos(e), s = Math.sin(e);
+  // equatorial → eclíptica → cena (x, z, −y)
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(1, 0, 0, 0, 0, -s, c, 0, 0, -c, -s, 0, 0, 0, 0, 1));
+})();
+const SKY_DEEP = (() => {
+  // centro da galáxia (AR 266,4°, dec −28,9°) atrás do buraco negro, com a faixa na diagonal
+  const at = (ra, de) => { ra *= Math.PI / 180; de *= Math.PI / 180; return V(Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)); };
+  const gc = at(266.4, -28.94), gn = at(192.86, 27.13), third = V().crossVectors(gn, gc);
+  const tgt = V(0.34, 0.20, -1).normalize(), up = V(0.62, 1, 0).addScaledVector(tgt, -V(0.62, 1, 0).dot(tgt)).normalize(), t3 = V().crossVectors(up, tgt);
+  const a = new THREE.Matrix4().makeBasis(gc, gn, third), b = new THREE.Matrix4().makeBasis(tgt, up, t3);
+  return new THREE.Quaternion().setFromRotationMatrix(b.multiply(a.transpose()));
+})();
+const skyQ = SKY_DEEP.clone(), skyM4 = new THREE.Matrix4();
+const starsG = new THREE.Group(); starsG.renderOrder = -9; scene.add(starsG);
+function updateSky(dt) {
+  const goal = current && bodies[current].solar ? SKY_SOLAR : SKY_DEEP;
+  if (reduceMotion || skyQ.angleTo(goal) < 1e-3) skyQ.copy(goal); else skyQ.slerp(goal, 1 - Math.exp(-dt * 1.6));
+  starsG.quaternion.copy(skyQ); starsG.position.copy(camera.position);
+  skyU.uSkyM.value.setFromMatrix4(skyM4.makeRotationFromQuaternion(skyQ)).transpose();
+}
+{
+  const base = new URL('../img/sky/', import.meta.url).href;
+  const tex = (f, u) => new THREE.TextureLoader().load(base + f, t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; u.value = t; });
+  tex(isMobile ? 'via-lactea-2k.webp' : 'via-lactea-4k.webp', skyU.uMilky);
+  tex('estrelas-mapa.webp', skyU.uStarMap);
+  // 9 mil estrelas do catálogo Hipparcos/Tycho: direção (3×int16), brilho e cor (4×uint8)
+  fetch(base + 'estrelas.bin').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(buf => {
+    const v = new DataView(buf), n = buf.byteLength / 10, pos = new Float32Array(n * 3), mag = new Float32Array(n), col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 3; k++) { pos[i * 3 + k] = v.getInt16(i * 10 + k * 2, true) / 32767 * 11000; col[i * 3 + k] = v.getUint8(i * 10 + 7 + k) / 255; }
+      mag[i] = v.getUint8(i * 10 + 6) / 255;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('mag', new THREE.BufferAttribute(mag, 1)); g.setAttribute('tint', new THREE.BufferAttribute(col, 3));
+    const p = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: S.starsVert, fragmentShader: S.starsFrag, uniforms: { uPx }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    p.frustumCulled = false; p.renderOrder = -9; starsG.add(p);
+  }).catch(() => {});
+}
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(12000, 64, 32),
-  new THREE.ShaderMaterial({ vertexShader: S.skyVert, fragmentShader: S.skyFrag, side: THREE.BackSide, depthWrite: false })
+  new THREE.ShaderMaterial({ vertexShader: S.skyVert, fragmentShader: S.skyFrag, uniforms: { ...skyU, uStarK: { value: 0 } }, side: THREE.BackSide, depthWrite: false })
 );
 sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
 
 // o sistema solar fica longe dos demais corpos: de lá, o céu é só o fundo de estrelas
 const SOLAR_CENTER = V(300, -2300, 3100);
 
-// estrelas próximas (paralaxe ao viajar)
+// estrelas próximas: só aparecem durante a viagem, para dar a sensação de velocidade
+let nearStars;
 {
   const n = isMobile ? 2500 : 5000, pos = [], col = [], size = [];
   for (let i = 0; i < n; i++) {
@@ -158,7 +202,7 @@ const SOLAR_CENTER = V(300, -2300, 3100);
     col.push(...(warm < 0.3 ? [1.4, 1.0, 0.75] : warm < 0.8 ? [1.2, 1.2, 1.3] : [0.8, 0.95, 1.6]));
     size.push(rand(1.5, 4.5));
   }
-  scene.add(makePoints(pos, col, size, { sharp: 30, max: 3.5 }));
+  nearStars = makePoints(pos, col, size, { sharp: 30, max: 3.5, alpha: 0.5 }); scene.add(nearStars);
 }
 
 // ---------------------------------------------------------------- corpos
@@ -172,7 +216,7 @@ const own = id => { owned[id] = scene.children.filter(o => !claimed.has(o)); own
   const c = V(0, 0, 0), s = 2.2, R = 22;
   const mat = new THREE.ShaderMaterial({
     vertexShader: S.bhVert, fragmentShader: S.bhFrag, side: THREE.BackSide,
-    uniforms: { uCenter: { value: c }, uScale: { value: s }, uRadius: { value: R }, uTime },
+    uniforms: { uCenter: { value: c }, uScale: { value: s }, uRadius: { value: R }, uTime, ...skyU, uStarK: { value: 0.75 } },
     defines: { STEPS: isMobile ? 110 : 180, STEPK: isMobile ? '0.14' : '0.09' }
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(R * s, 64, 32), mat);
@@ -326,11 +370,11 @@ own('pulsar');
     if (d.dot(bias) < Math.random() * 1.6 - 0.75) continue;
     const r = R * (1.08 + Math.abs(gauss()) * 0.7);
     const p = d.multiplyScalar(r);
-    if (Math.random() < 0.8) { pd.push(p.x, p.y, p.z); cd.push(0.1, 0.045, 0.03); sd.push(rand(8, 18)); }
-    else { pl.push(p.x, p.y, p.z); cl.push(1.0, 0.42, 0.15); sl.push(rand(3, 8)); }
+    if (Math.random() < 0.2) { pd.push(p.x, p.y, p.z); cd.push(0.1, 0.04, 0.025); sd.push(rand(16, 46)); }
+    else if (Math.random() < 0.5) { pl.push(p.x, p.y, p.z); cl.push(1.0, 0.42, 0.15); sl.push(rand(3, 8)); }
   }
-  const dark = makePoints(pd, cd, sd, { additive: false, alpha: 0.42, sharp: 9, max: 28 }); dark.renderOrder = 2; dustG.add(dark);
-  const lit = makePoints(pl, cl, sl, { alpha: 0.25, max: 4 }); lit.renderOrder = 3; dustG.add(lit);
+  const dark = makePoints(pd, cd, sd, { additive: false, alpha: 0.13, sharp: 6, max: 130 }); dark.renderOrder = 2; dustG.add(dark);
+  const lit = makePoints(pl, cl, sl, { alpha: 0.25, max: 2.6 }); lit.renderOrder = 3; dustG.add(lit);
 
   // órbita de Júpiter em escala (raio ~800 R☉ → 1 UA ≈ 10,75 unidades)
   const jr = 5.2 * 10.75, ring = [];
@@ -371,7 +415,10 @@ own('betelgeuse');
   g.add(glowSprite('#b9d0ff', 9, 0.45));
   scene.add(glowShell(c, R * 0.98, R * 1.6, [0.55, 0.72, 1.2], 3.5, 0.3));
 
-  const earthMat = new THREE.ShaderMaterial({ vertexShader: S.starVert, fragmentShader: S.earthFrag, uniforms: { uTime, uLight: { value: c } } });
+  const earthMat = new THREE.ShaderMaterial({ vertexShader: S.earthVert, fragmentShader: S.earthFrag, uniforms: { uMap: { value: null }, uData: { value: null }, uLight: { value: c } } });
+  for (const [file, key, srgb] of [['terra-2k.webp', 'uMap', true], ['terra-dados.jpg', 'uData', false]]) new THREE.TextureLoader().load(new URL(`../img/planets/${file}`, import.meta.url).href, t => {
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; earthMat.uniforms[key].value = t;
+  });
   const earth = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 32), earthMat);
   earth.position.set(12, 0.8, -3); earth.rotation.z = 0.41; g.add(earth);
 
@@ -392,9 +439,9 @@ own('betelgeuse');
     const hp = [], hc = [], hs = [];
     for (let i = 0; i < 900; i++) {
       const d = V(gauss(), gauss() * 1.25, gauss()).normalize().multiplyScalar(rand(18, 33)); d.y *= 1.2;
-      hp.push(d.x, d.y, d.z); const t = Math.random() < 0.5; hc.push(t ? 0.1 : 0.5, t ? 0.45 : 0.15, t ? 0.5 : 0.3); hs.push(rand(14, 28));
+      hp.push(d.x, d.y, d.z); const t = Math.random() < 0.5; hc.push(t ? 0.1 : 0.5, t ? 0.45 : 0.15, t ? 0.5 : 0.3); hs.push(rand(40, 75));
     }
-    shell.add(makePoints(hp, hc, hs, { alpha: 0.05, sharp: 6, max: 160 }));
+    shell.add(makePoints(hp, hc, hs, { alpha: 0.012, sharp: 5, max: 420 }));
   }
   const tmp = V();
   bodies['ana-branca'] = {
@@ -509,7 +556,7 @@ own('nebulosa');
 
 own('galaxia');
 // ---- Sistema solar
-const solar = createSolar({ scene, camera, renderer, uTime, center: SOLAR_CENTER, isMobile, makePoints, glowSprite });
+const solar = createSolar({ hd: !isMobile && renderer.capabilities.maxTextureSize >= 8192, scene, camera, renderer, uTime, center: SOLAR_CENTER, isMobile, makePoints, glowSprite });
 Object.assign(bodies, solar.bodies);
 let solarWarm = false;
 function warmSolar() {
@@ -871,12 +918,12 @@ function updateSpots() {
   if (popKey && !pop.hidden && innerWidth >= 760) { const btn = spotsEl.querySelector(`[data-k="${popKey}"]`); if (btn && !btn.classList.contains('hide')) placePop(btn); }
 }
 
-// centraliza os corpos do sistema solar no espaço livre: entre a lista e o painel, ou acima dele no celular
+// centraliza os corpos no espaço livre: acima do painel no celular; no computador, só o sistema solar, entre a lista e o painel
 let shiftX = 0, shiftY = 0;
 function updateShift(dt) {
   const cl = document.body.classList;
   let gx = 0, gy = 0;
-  if (current && bodies[current].solar && !cl.contains('cinema') && !cl.contains('photo')) {
+  if (current && (bodies[current].solar || innerWidth <= 760) && !cl.contains('cinema') && !cl.contains('photo')) {
     const hidden = cl.contains('no-panel');
     if (innerWidth > 760) gx = ((hidden ? 0 : panel.offsetWidth) - $('#dock').offsetWidth) / 2;
     else gy = Math.min(innerHeight * 0.24, (innerHeight - (hidden ? $('#dock').offsetTop : panel.offsetTop) - 56) / 2);
@@ -928,9 +975,11 @@ function frame(now) {
   if (current) camBasis.toCam.copy(camera.position).sub(bodies[current].center).normalize();
   for (const id in bodies) bodies[id].update?.(t, camBasis);
   sky.position.copy(camera.position);
+  updateSky(dt);
   const near = camera.position.distanceTo(solar.center) < 1900;
   solar.root.visible = near; for (const id in owned) { const v = !near && (id === (current || 'buraco-negro') || (!!flight && id === leaving)); for (const o of owned[id]) o.visible = v; }
   if (near) solar.face();
+  nearStars.visible = !!flight;
 
   composer.render();
   updateSpots();

@@ -1,7 +1,7 @@
 // Sistema solar: Sol, oito planetas, luas principais e cinturão de asteroides.
 // Tamanhos e distâncias comprimidos; a proporção entre os períodos orbitais é a real.
 import * as THREE from 'three';
-import * as P from './shaders-solar.js?v=17';
+import * as P from './shaders-solar.js?v=18';
 
 export const SOLAR_ORDER = ['sistema-solar', 'sol', 'mercurio', 'venus', 'terra', 'marte', 'jupiter', 'saturno', 'urano', 'netuno'];
 
@@ -58,7 +58,7 @@ function ringTexture({ r, bands, noise }) {
   return t;
 }
 
-export function createSolar({ scene, camera, renderer, uTime, center, isMobile, makePoints, glowSprite }) {
+export function createSolar({ hd, scene, camera, renderer, uTime, center, isMobile, makePoints, glowSprite }) {
   const root = new THREE.Group(); root.position.copy(center); root.visible = false; scene.add(root);
   const uSun = { value: center.clone() };
   const sphere = new THREE.SphereGeometry(1, isMobile ? 72 : 128, isMobile ? 36 : 64);
@@ -75,11 +75,35 @@ export function createSolar({ scene, camera, renderer, uTime, center, isMobile, 
       if (srgb) t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = THREE.RepeatWrapping; t.anisotropy = aniso;
       renderer.initTexture(t); return t;
-    })).then(t => { uniform.value = t; }).catch(() => { delete cache[file]; }));
+    })).then(t => { if (uniform.hd) uniform.base = t; else uniform.value = t; }).catch(() => { delete cache[file]; }));
   }
   let loaded = false;
   const load = () => { if (!loaded) { loaded = true; pending.forEach(f => f()); } };
-  const mapFile = n => n === 'terra' ? `terra-${isMobile ? '2k' : '4k'}.webp` : `${n}.webp`;
+  const mapFile = n => n === 'terra' ? 'terra-2k.webp' : `${n}.webp`;
+
+  // alta resolução só para o corpo em foco; ao sair, a memória de vídeo é liberada
+  const HD = {
+    sol: [['sol-hd.webp', true]], mercurio: [['mercurio-hd.webp', true]], marte: [['marte-hd.webp', true]],
+    terra: [['terra-hd.webp', true, 'uMap'], ['terra-dados-hd.jpg', false, 'uData'], ['lua-hd.webp', true, 'uMap', 'lua']],
+    jupiter: [['jupiter-hd.webp', true]], saturno: [['saturno-hd.webp', true]]
+  };
+  let sharp = null;
+  function sharpen(id) {
+    if (sharp?.id === id) return;
+    sharp?.undo.forEach(f => f());
+    const job = sharp = { id, undo: [] };
+    // no celular, só os mapas de 4K, que são leves
+    if (!HD[id] || (!hd && !['sol', 'jupiter', 'saturno'].includes(id))) return;
+    for (const [file, srgb, key = 'uMap', who] of HD[id]) new THREE.TextureLoader().loadAsync(new URL(`../img/planets/${file}`, import.meta.url).href).then(t => {
+      if (sharp !== job) return;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.RepeatWrapping; t.anisotropy = aniso; renderer.initTexture(t);
+      const u = who ? sys.terra.moons[0].mesh.material.uniforms[key] : id === 'sol' ? sunMap : sys[id].mat.uniforms[key];
+      // guarda o mapa leve; se ele ainda não chegou, `base` o recebe quando chegar
+      u.hd = t; u.base = u.value; u.value = t;
+      job.undo.push(() => { u.hd = null; u.value = u.base; t.dispose(); });
+    }).catch(() => {});
+  }
 
   function bodyMaterial(c, extra = {}) {
     const u = {
@@ -277,5 +301,5 @@ export function createSolar({ scene, camera, renderer, uTime, center, isMobile, 
   }
   function face() { corona.quaternion.copy(camera.quaternion); }
   update(0);
-  return { bodies, root, load, update, face, setCurrent: id => { current = id; }, center, sunR: SUN_R };
+  return { bodies, root, load, update, face, setCurrent: id => { current = id; sharpen(id); }, center, sunR: SUN_R };
 }

@@ -65,27 +65,22 @@ vec3 starLayer(vec3 d, float scale, float thr, float gain){
   float b=pow(hash13(c+11.7),4.0)*gain+0.15*gain;
   return starTint(hash13(c+3.1))*b*exp(-dist*dist*90.0);
 }
+// céu real: Via Láctea e estrelas da NASA (Deep Star Maps 2020), em coordenadas equatoriais
+uniform mat3 uSkyM;
+uniform sampler2D uMilky;
+uniform sampler2D uStarMap;
+uniform float uStarK;
 vec3 sky(vec3 d){
-  vec3 n=normalize(vec3(0.35,1.0,0.25));
-  float g=dot(d,n);
-  vec3 core=normalize(vec3(-0.75,-0.25,-0.6));
-  float toCore=max(dot(d,core),0.0);
-  float band=exp(-g*g*14.0);
-  float cloud=fbm(d*3.2)*0.5+0.5;
-  float dust=smoothstep(0.15,0.7,fbm(d*7.5+3.0)*0.5+0.5)*exp(-g*g*90.0);
-  vec3 mw=mix(vec3(0.5,0.44,0.85),vec3(1.0,0.8,0.68),pow(toCore,3.0));
-  vec3 col=mw*band*cloud*(0.07+0.22*pow(toCore,4.0))*(1.0-dust*0.85);
-  // nebulosidade colorida tênue
-  float neb=fbm(d*1.6+7.0);
-  float neb2=fbm(d*2.8+1.3);
-  vec3 nc=mix(vec3(0.17,0.06,0.34),vec3(0.03,0.08,0.26),smoothstep(-0.3,0.4,neb));
-  nc=mix(nc,vec3(0.26,0.05,0.22),smoothstep(0.15,0.7,neb2)*0.55);
-  col+=nc*smoothstep(-0.1,0.6,neb)*0.34;
-  // estrelas
-  float dens=band*0.06;
-  col+=starLayer(d,140.0,0.955-dens,3.2);
-  col+=starLayer(d,380.0,0.86-dens*2.0,1.1)*(1.0-dust*0.7);
-  col+=starLayer(d,900.0,0.80-dens*2.0,0.5)*band*(1.0-dust);
+  vec3 m=uSkyM*d;
+  vec2 uv=vec2(0.5-atan(m.y,m.x)/6.2831853,0.5+asin(clamp(m.z,-1.0,1.0))/3.14159265);
+  vec3 mw=textureLod(uMilky,uv,0.0).rgb;
+  float l=dot(mw,vec3(0.3,0.59,0.11));
+  // leve realce de cor; o preto do espaço continua preto
+  vec3 col=max(mix(vec3(l),mw,1.35),0.0)*(0.30+0.45*l);
+  if(uStarK>0.0) col+=textureLod(uStarMap,uv,0.0).rgb*uStarK;
+  // poeira de estrelas fracas demais para o catálogo, mais densa onde a Via Láctea brilha
+  col+=starLayer(m,420.0,0.94-l*0.30,0.34);
+  col+=starLayer(m,950.0,0.80-l*0.55,0.26)*(0.25+l*2.5);
   return col;
 }
 `;
@@ -96,6 +91,29 @@ void main(){
   vDir=normalize(position);
   vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);
   gl_Position=p.xyww;
+}`;
+// estrelas de catálogo: tamanho em pixels, no infinito
+export const starsVert = /* glsl */`
+attribute float mag;
+attribute vec3 tint;
+uniform float uPx;
+varying vec3 vC;
+void main(){
+  vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+  gl_Position=p.xyww;
+  float s=(1.7+5.6*pow(mag,2.6))*uPx;
+  gl_PointSize=max(s,1.5)*2.0;
+  // cor mais saturada nas brilhantes, como em foto de longa exposição
+  vec3 c=pow(tint,vec3(2.2));
+  vC=c*(0.16+0.95*pow(mag,1.7))*min(1.0,s/1.5);
+}`;
+export const starsFrag = /* glsl */`
+varying vec3 vC;
+void main(){
+  float d=length(gl_PointCoord-0.5)*2.0;
+  float a=exp(-d*d*9.0)+0.10*exp(-d*3.5)*(1.0-smoothstep(0.7,1.0,d));
+  if(d>1.0) discard;
+  gl_FragColor=vec4(vC*a,1.0);
 }`;
 export const skyFrag = NOISE + SKY + /* glsl */`
 varying vec3 vDir;
@@ -377,29 +395,36 @@ void main(){
   gl_FragColor=vec4(uColor*a,1.0);
 }`;
 
-// --------- Terra procedural ---------
-export const earthFrag = NOISE + /* glsl */`
-uniform float uTime;
-uniform vec3 uLight;
-varying vec3 vPos;
+// --------- Terra ao lado da anã branca (mesmos mapas do sistema solar) ---------
+export const earthVert = /* glsl */`
+varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vW;
 void main(){
-  vec3 d=normalize(vPos);
-  float land=fbm(d*2.2+1.7);
-  float lat=abs(d.y);
-  vec3 ocean=mix(vec3(0.01,0.05,0.16),vec3(0.02,0.12,0.3),smoothstep(-0.4,0.0,land));
-  vec3 ground=mix(vec3(0.08,0.2,0.06),vec3(0.42,0.33,0.18),smoothstep(0.1,0.35,land));
-  vec3 col=land>0.03?ground:ocean;
-  col=mix(col,vec3(0.9),smoothstep(0.78,0.86,lat));
-  float cl=smoothstep(0.1,0.5,fbm(d*3.5+vec3(uTime*0.01,0.0,0.0)));
-  col=mix(col,vec3(0.95),cl*0.75);
+  vUv=uv;
+  vN=normalize(mat3(modelMatrix)*normal);
+  vec4 w=modelMatrix*vec4(position,1.0);
+  vW=w.xyz;
+  gl_Position=projectionMatrix*viewMatrix*w;
+}`;
+export const earthFrag = /* glsl */`
+uniform sampler2D uMap;
+uniform sampler2D uData;
+uniform vec3 uLight;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vW;
+void main(){
+  // uData: nuvens no vermelho, luzes das cidades no verde
+  vec3 data=texture2D(uData,vUv).rgb;
+  vec3 col=mix(texture2D(uMap,vUv).rgb,vec3(0.92),data.r*0.9);
   vec3 N=normalize(vN);
   vec3 L=normalize(uLight-vW);
-  float diff=clamp(dot(N,L),0.0,1.0);
-  vec3 V=normalize(cameraPosition-vW);
-  float rim=pow(1.0-clamp(dot(N,V),0.0,1.0),3.0);
-  vec3 outc=col*(0.03+diff*1.15)+vec3(0.3,0.55,1.0)*rim*(0.25+diff*0.9);
+  float nl=dot(N,L);
+  float diff=clamp(nl,0.0,1.0);
+  float rim=pow(1.0-clamp(dot(N,normalize(cameraPosition-vW)),0.0,1.0),3.0);
+  vec3 outc=col*diff*vec3(1.15,1.25,1.5)*1.2+vec3(0.3,0.55,1.0)*rim*smoothstep(-0.15,0.6,nl)*0.9;
+  outc+=vec3(1.0,0.72,0.38)*data.g*(1.0-smoothstep(-0.2,0.05,nl))*(1.0-data.r*0.8);
   gl_FragColor=vec4(outc,1.0);
 }`;
 

@@ -1,5 +1,5 @@
 // GLSL do sistema solar. Todo o cálculo de luz é feito no espaço local de cada corpo (raio = 1).
-import { NOISE } from './shaders.js?v=17';
+import { NOISE } from './shaders.js?v=18';
 
 export const bodyVert = /* glsl */`
 uniform vec3 uSun;
